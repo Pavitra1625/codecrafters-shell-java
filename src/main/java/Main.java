@@ -64,7 +64,27 @@ public class Main {
                 }
             }
             else {
-                System.out.println(command + ": command not found");
+                boolean found = false;
+
+                for (String dir : System.getenv("PATH").split(":")) {
+                    File file = new File(dir, command);
+
+                    if (file.exists() && file.canExecute()) {
+                        found = true;
+
+                        ProcessBuilder pb = new ProcessBuilder(parts);
+                        Process process = pb.start();
+
+                        process.getInputStream().transferTo(System.out);
+                        process.waitFor();
+
+                        break;
+                    }
+                }
+
+                if (!found) {
+                    System.out.println(command + ": command not found");
+                }
             }
         }
 
