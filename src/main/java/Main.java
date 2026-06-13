@@ -11,15 +11,22 @@ public class Main {
             System.out.flush();
 
             if (!sc.hasNextLine()) {
-                break; // EOF
+                break;
             }
 
             String line = sc.nextLine().trim();
 
-            if (!line.isEmpty()) {
-                String command = line.split("\\s+")[0];
-                System.out.println(command + ": command not found");
+            if (line.isEmpty()) {
+                continue;
             }
+
+            String command = line.split("\\s+")[0];
+
+            if (command.equals("exit")) {
+                break; 
+            }
+
+            System.out.println(command + ": command not found");
         }
 
 
