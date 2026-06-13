@@ -35,6 +35,16 @@ public class Main {
                 }
                 System.out.println();
             }
+            else if (command.equals("type")) {
+                String target = parts[1];
+
+                if (target.equals("echo") || target.equals("exit") || target.equals("type")) {
+                    System.out.println(target + " is a shell builtin");
+                } 
+                else {
+                    System.out.println(target + ": not found");
+                }
+            }
             else {
                 System.out.println(command + ": command not found");
             }
