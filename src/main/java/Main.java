@@ -7,16 +7,19 @@ public class Main {
         Scanner sc = new Scanner(System.in);
 
         while (true) {
-
             System.out.print("$ ");
+            System.out.flush();
 
-            String input = sc.nextLine();
-
-            if (input.equals("exit 0")) {
-                break;
+            if (!sc.hasNextLine()) {
+                break; // EOF
             }
 
-            System.out.println(input + ": command not found");
+            String line = sc.nextLine().trim();
+
+            if (!line.isEmpty()) {
+                String command = line.split("\\s+")[0];
+                System.out.println(command + ": command not found");
+            }
         }
 
 
