@@ -20,13 +20,24 @@ public class Main {
                 continue;
             }
 
-            String command = line.split("\\s+")[0];
+            String[] parts = line.split("\\s+");
+            String command = parts[0];
 
             if (command.equals("exit")) {
                 break; 
             }
-
-            System.out.println(command + ": command not found");
+            else if (command.equals("echo")) {
+                for (int i = 1; i < parts.length; i++) {
+                    if (i > 1) {
+                        System.out.print(" ");
+                    }
+                    System.out.print(parts[i]);
+                }
+                System.out.println();
+            }
+            else {
+                System.out.println(command + ": command not found");
+            }
         }
 
 
