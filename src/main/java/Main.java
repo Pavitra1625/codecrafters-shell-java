@@ -48,9 +48,13 @@ public class Main {
                 String path = parts[1];
 
                 File newDir;
-                if (path.startsWith("/")) {
+                if (path.equals("~")) {
+                    newDir = new File(System.getenv("HOME"));
+                }
+                else if (path.startsWith("/")) {
                     newDir = new File(path);
-                } else {
+                }
+                else {
                     newDir = new File(currentDirectory, path);
                 }
                 if (newDir.exists() && newDir.isDirectory()) {
