@@ -1,6 +1,36 @@
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Scanner;
 public class Main {
+    static ArrayList<String> parse(String line) {
+    ArrayList<String> parts = new ArrayList<>();
+
+    StringBuilder current = new StringBuilder();
+    boolean inSingleQuote = false;
+
+    for (int i = 0; i < line.length(); i++) {
+        char ch = line.charAt(i);
+
+        if (ch == '\'') {
+            inSingleQuote = !inSingleQuote;
+        }
+        else if (Character.isWhitespace(ch) && !inSingleQuote) {
+            if (current.length() > 0) {
+                parts.add(current.toString());
+                current.setLength(0);
+            }
+        }
+        else {
+            current.append(ch);
+        }
+    }
+
+    if (current.length() > 0) {
+        parts.add(current.toString());
+    }
+
+    return parts;
+}
     public static void main(String[] args) throws Exception {
         // TODO: Uncomment the code below to pass the first stage
         // System.out.print("$ ");
@@ -23,29 +53,29 @@ public class Main {
                 continue;
             }
 
-            String[] parts = line.split("\\s+");
-            String command = parts[0];
+            ArrayList<String> parts = parse(line);
+            String command = parts.get(0);
 
 
             if (command.equals("exit")) {
                 break; 
             }
             else if (command.equals("echo")) {
-                for (int i = 1; i < parts.length; i++) {
+                for (int i = 1; i < parts.size(); i++) {
                     if (i > 1) {
                         System.out.print(" ");
                     }
-                    System.out.print(parts[i]);
+                    System.out.print(parts.get(i));
                 }
                 System.out.println();
             }
             else if (command.equals("cd")) {
 
-                if (parts.length < 2) {
+                if (parts.size() < 2) {
                     continue;
                 }
 
-                String path = parts[1];
+                String path = parts.get(1);
 
                 File newDir;
                 if (path.equals("~")) {
@@ -64,10 +94,14 @@ public class Main {
                 }
             }
             else if (command.equals("pwd")) {
-                System.out.println(currentDirectory.getAbsolutePath());
+                System.out.println(currentDirectory.getCanonicalPath());
             }
             else if (command.equals("type")) {
-                String target = parts[1];
+                if (parts.size() < 2) {
+                    continue;
+                }
+                String target = parts.get(1);
+                
 
                 if (target.equals("echo") || target.equals("exit") || target.equals("type") || target.equals("pwd") || target.equals("cd")) {
                     System.out.println(target + " is a shell builtin");
