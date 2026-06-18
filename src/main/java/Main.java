@@ -24,6 +24,8 @@ public class Main {
             String[] parts = line.split("\\s+");
             String command = parts[0];
 
+            File currentDirectory = new File(System.getProperty("user.dir"));
+
             if (command.equals("exit")) {
                 break; 
             }
@@ -36,8 +38,20 @@ public class Main {
                 }
                 System.out.println();
             }
+            else if (command.equals("cd")) {
+
+                String path = parts[1];
+
+                File newDir = new File(path);
+
+                if (newDir.exists() && newDir.isDirectory()) {
+                    currentDirectory = newDir;
+                } else {
+                    System.out.println("cd: " + path + ": No such file or directory");
+                }
+            }
             else if (command.equals("pwd")) {
-                System.out.println(System.getProperty("user.dir"));
+                System.out.println(currentDirectory.getAbsolutePath());
             }
             else if (command.equals("type")) {
                 String target = parts[1];
@@ -76,6 +90,7 @@ public class Main {
                         found = true;
 
                         ProcessBuilder pb = new ProcessBuilder(parts);
+                        pb.directory(currentDirectory); 
                         Process process = pb.start();
 
                         process.getInputStream().transferTo(System.out);
