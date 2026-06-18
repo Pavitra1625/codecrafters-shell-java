@@ -7,6 +7,8 @@ public class Main {
 
         Scanner sc = new Scanner(System.in);
 
+        File currentDirectory = new File(System.getProperty("user.dir"));
+
         while (true) {
             System.out.print("$ ");
             System.out.flush();
@@ -24,7 +26,6 @@ public class Main {
             String[] parts = line.split("\\s+");
             String command = parts[0];
 
-            File currentDirectory = new File(System.getProperty("user.dir"));
 
             if (command.equals("exit")) {
                 break; 
@@ -39,6 +40,10 @@ public class Main {
                 System.out.println();
             }
             else if (command.equals("cd")) {
+
+                if (parts.length < 2) {
+                    continue;
+                }
 
                 String path = parts[1];
 
@@ -56,7 +61,7 @@ public class Main {
             else if (command.equals("type")) {
                 String target = parts[1];
 
-                if (target.equals("echo") || target.equals("exit") || target.equals("type") || target.equals("pwd")) {
+                if (target.equals("echo") || target.equals("exit") || target.equals("type") || target.equals("pwd") || target.equals("cd")) {
                     System.out.println(target + " is a shell builtin");
                 } 
                 else {
