@@ -54,7 +54,7 @@ public class Main {
                     newDir = new File(currentDirectory, path);
                 }
                 if (newDir.exists() && newDir.isDirectory()) {
-                    currentDirectory = newDir;
+                    currentDirectory = newDir.getCanonicalFile();
                 } else {
                     System.out.println("cd: " + path + ": No such file or directory");
                 }
