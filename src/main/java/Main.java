@@ -47,8 +47,12 @@ public class Main {
 
                 String path = parts[1];
 
-                File newDir = new File(path);
-
+                File newDir;
+                if (path.startsWith("/")) {
+                    newDir = new File(path);
+                } else {
+                    newDir = new File(currentDirectory, path);
+                }
                 if (newDir.exists() && newDir.isDirectory()) {
                     currentDirectory = newDir;
                 } else {
