@@ -1,4 +1,5 @@
 import java.io.File;
+import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Scanner;
 public class Main {
@@ -84,13 +85,35 @@ public class Main {
                 break; 
             }
             else if (command.equals("echo")) {
+                int redirectIndex = -1;
+
                 for (int i = 1; i < parts.size(); i++) {
-                    if (i > 1) {
-                        System.out.print(" ");
+                    if (parts.get(i).equals(">") || parts.get(i).equals("1>")) {
+                        redirectIndex = i;
+                        break;
                     }
-                    System.out.print(parts.get(i));
                 }
-                System.out.println();
+
+                StringBuilder output = new StringBuilder();
+
+                int end = (redirectIndex == -1) ? parts.size() : redirectIndex;
+
+                for (int i = 1; i < end; i++) {
+                    if (i > 1) {
+                        output.append(" ");
+                    }
+                    output.append(parts.get(i));
+                }
+
+                if (redirectIndex == -1) {
+                    System.out.println(output);
+                } else {
+                    String fileName = parts.get(redirectIndex + 1);
+
+                    try (PrintWriter writer = new PrintWriter(fileName)) {
+                        writer.println(output);
+                    }
+                }
             }
             else if (command.equals("cd")) {
 
