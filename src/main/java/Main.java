@@ -122,12 +122,19 @@ public class Main {
     Process p2 = pb2.start();
 
     Thread pipeThread = new Thread(() -> {
-        try {
-            p1.getInputStream().transferTo(p2.getOutputStream());
-            p2.getOutputStream().close();
-        } catch (Exception e) {
+    try (java.io.InputStream in = p1.getInputStream();
+         java.io.OutputStream out = p2.getOutputStream()) {
+        
+        byte[] buffer = new byte[4096];
+        int read;
+        while ((read = in.read(buffer)) != -1) {
+            out.write(buffer, 0, read);
+            out.flush(); // Crucial: forces data into p2 immediately
         }
-    });
+    } catch (Exception e) {
+        // Handle or ignore safely
+    }
+});
 
     pipeThread.start();
 
