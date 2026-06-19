@@ -129,10 +129,27 @@ public class Main {
                     }
                 });
 
-                pipeThread.start();
+                Thread outThread = new Thread(() -> {
+                    try {
+                        p2.getInputStream().transferTo(System.out);
+                    } catch (Exception e) {
+                    }
+                });
 
-                p2.getInputStream().transferTo(System.out);
-                p2.getErrorStream().transferTo(System.err);
+                Thread errThread = new Thread(() -> {
+                    try {
+                        p2.getErrorStream().transferTo(System.err);
+                    } catch (Exception e) {
+                    }
+                });
+
+                pipeThread.start();
+                outThread.start();
+                errThread.start();
+
+                pipeThread.join();
+                outThread.join();
+                errThread.join();
 
                 p1.waitFor();
                 p2.waitFor();
