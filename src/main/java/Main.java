@@ -208,11 +208,12 @@ public class Main {
                         }
 
                         Process process = pb.start();
-
+                        // stdout
                         if (redirectIndex == -1) {
                             process.getInputStream().transferTo(System.out);
                         }
-
+                        // stderr (always stays on terminal)
+                        process.getErrorStream().transferTo(System.err);
                         process.waitFor();
                         break;
                     }
