@@ -183,7 +183,12 @@ public class Main {
                                 java.io.OutputStream finalOutTarget = outputTarget;
                                 Thread readerThread = new Thread(() -> {
                                     try (java.io.InputStream is = p.getInputStream()) {
-                                        is.transferTo(finalOutTarget);
+                                        byte[] buffer = new byte[1024];
+                                        int bytesRead;
+                                        while ((bytesRead = is.read(buffer)) != -1) {
+                                            finalOutTarget.write(buffer, 0, bytesRead);
+                                            finalOutTarget.flush(); 
+                                        }
                                     } catch (Exception e) {} finally {
                                         try { finalOutTarget.close(); } catch (Exception e) {}
                                     }
