@@ -97,7 +97,8 @@ public class Main {
                         p.equals("1>") ||
                         p.equals(">>") ||
                         p.equals("1>>") ||
-                        p.equals("2>")) {
+                        p.equals("2>") ||
+                        p.equals("2>>")) {
 
                         redirectIndex = i;
                         break;
@@ -146,7 +147,7 @@ public class Main {
                     }
 
                     // 2>
-                    else if (op.equals("2>")) {
+                    else if (op.equals("2>") || op.equals("2>>")) {
 
                         try (PrintWriter writer = new PrintWriter(fileName)) {
                         }
@@ -220,6 +221,7 @@ public class Main {
                 int stderrRedirect = -1;
 
                 boolean appendStdout = false;
+                boolean appendStderr = false;
 
                 for (int i = 0; i < parts.size(); i++) {
 
@@ -238,8 +240,13 @@ public class Main {
                     }
 
                     else if (parts.get(i).equals("2>")) {
-
                         stderrRedirect = i;
+                        appendStderr = false;
+                    }
+
+                    else if (parts.get(i).equals("2>>")) {
+                        stderrRedirect = i;
+                        appendStderr = true;
                     }
                 }
 
@@ -251,7 +258,8 @@ public class Main {
                         parts.get(i).equals("1>") ||
                         parts.get(i).equals(">>") ||
                         parts.get(i).equals("1>>") ||
-                        parts.get(i).equals("2>")) {
+                        parts.get(i).equals("2>") ||
+                        parts.get(i).equals("2>>")) {
 
                         i++; // skip filename after redirect operator
                         continue;
@@ -285,9 +293,19 @@ public class Main {
                         }
 
                         if (stderrRedirect != -1) {
-                            String fileName = parts.get(stderrRedirect + 1);
+
+                        String fileName = parts.get(stderrRedirect + 1);
+
+                        if (appendStderr) {
+                            pb.redirectError(
+                                ProcessBuilder.Redirect.appendTo(
+                                    new File(fileName)
+                                )
+                            );
+                        } else {
                             pb.redirectError(new File(fileName));
                         }
+                    }
 
                         Process process = pb.start();
 
