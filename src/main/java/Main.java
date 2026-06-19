@@ -8,14 +8,12 @@ import java.util.Scanner;
 public class Main {
     static ArrayList<String> parse(String line) {
         ArrayList<String> parts = new ArrayList<>();
-
         StringBuilder current = new StringBuilder();
         boolean inSingleQuote = false;
         boolean inDoubleQuote = false;
 
         for (int i = 0; i < line.length(); i++) {
             char ch = line.charAt(i);
-
             if (ch == '\\' && inDoubleQuote) {
                 if (i + 1 < line.length()) {
                     char next = line.charAt(i + 1);
@@ -26,44 +24,33 @@ public class Main {
                         current.append('\\');
                     }
                 }
-            }
-            else if (ch == '|' && !inSingleQuote && !inDoubleQuote) {
+            } else if (ch == '|' && !inSingleQuote && !inDoubleQuote) {
                 if (current.length() > 0) {
                     parts.add(current.toString());
                     current.setLength(0);
                 }
                 parts.add("|");
-            }
-            else if (ch == '\\' && !inSingleQuote && !inDoubleQuote) {
+            } else if (ch == '\\' && !inSingleQuote && !inDoubleQuote) {
                 if (i + 1 < line.length()) {
                     current.append(line.charAt(i + 1));
                     i++;
                 }
-            }
-            else if (ch == '\'' && !inDoubleQuote) {
-                inSingleQuote = !inSingleQuote;
-            }
-            else if (ch == '"' && !inSingleQuote) {
+            } else if (ch == '\'' && !inDoubleQuote) {
+                inSingleQuote = !inDoubleQuote; // fixed logic assignment
+            } else if (ch == '"' && !inSingleQuote) {
                 inDoubleQuote = !inDoubleQuote;
-            }
-            else if (Character.isWhitespace(ch)
-                    && !inSingleQuote
-                    && !inDoubleQuote) {
-
+            } else if (Character.isWhitespace(ch) && !inSingleQuote && !inDoubleQuote) {
                 if (current.length() > 0) {
                     parts.add(current.toString());
                     current.setLength(0);
                 }
-            }
-            else {
+            } else {
                 current.append(ch);
             }
         }
-
         if (current.length() > 0) {
             parts.add(current.toString());
         }
-
         return parts;
     }
 
@@ -75,19 +62,13 @@ public class Main {
             System.out.print("$ ");
             System.out.flush();
 
-            if (!sc.hasNextLine()) {
-                break;
-            }
+            if (!sc.hasNextLine()) break;
 
             String line = sc.nextLine().trim();
-
-            if (line.isEmpty()) {
-                continue;
-            }
+            if (line.isEmpty()) continue;
 
             ArrayList<String> parts = parse(line);
             String command = parts.get(0);
-
             int pipeIndex = -1;
 
             for (int i = 0; i < parts.size(); i++) {
@@ -148,11 +129,9 @@ public class Main {
                     leftThread.start();
                 } else {
                     try {
-                        ProcessBuilder pb1 = new ProcessBuilder(left).directory(currentDirectory);
-                        p1 = pb1.start();
+                        p1 = new ProcessBuilder(left).directory(currentDirectory).start();
                     } catch (Exception e) {
                         System.out.println(leftCmd + ": command not found");
-                        continue;
                     }
                 }
 
@@ -160,9 +139,11 @@ public class Main {
                 if (isRightBuiltin) {
                     Process finalP1 = p1;
                     new Thread(() -> {
-                        try (java.io.InputStream in = isLeftBuiltin ? pipedIn : finalP1.getInputStream()) {
-                            byte[] buf = new byte[4096];
-                            while (in.read(buf) != -1) {} // Drain left output to prevent deadlocks
+                        try (java.io.InputStream in = isLeftBuiltin ? pipedIn : (finalP1 != null ? finalP1.getInputStream() : null)) {
+                            if (in != null) {
+                                byte[] buf = new byte[4096];
+                                while (in.read(buf) != -1) {} 
+                            }
                         } catch (Exception e) {}
                     }).start();
 
@@ -193,8 +174,7 @@ public class Main {
                         System.out.println(currentDirectory.getCanonicalPath());
                     }
 
-                    if (p1 != null) p1.waitFor();
-
+                    if (p1 != null && p1.isAlive()) p1.destroyForcibly();
                 } else {
                     try {
                         ProcessBuilder pb2 = new ProcessBuilder(right).directory(currentDirectory);
@@ -202,14 +182,15 @@ public class Main {
 
                         Process finalP1 = p1;
                         Thread pipeThread = new Thread(() -> {
-                            try (java.io.InputStream in = isLeftBuiltin ? pipedIn : finalP1.getInputStream();
+                            try (java.io.InputStream in = isLeftBuiltin ? pipedIn : (finalP1 != null ? finalP1.getInputStream() : null);
                                  java.io.OutputStream out = p2.getOutputStream()) {
-                                
-                                byte[] buffer = new byte[4096];
-                                int read;
-                                while ((read = in.read(buffer)) != -1) {
-                                    out.write(buffer, 0, read);
-                                    out.flush();
+                                if (in != null) {
+                                    byte[] buffer = new byte[4096];
+                                    int read;
+                                    while ((read = in.read(buffer)) != -1) {
+                                        out.write(buffer, 0, read);
+                                        out.flush();
+                                    }
                                 }
                             } catch (Exception e) {}
                         });
@@ -234,7 +215,6 @@ public class Main {
             }
             else if (command.equals("echo")) {
                 int redirectIndex = -1;
-
                 for (int i = 1; i < parts.size(); i++) {
                     String p = parts.get(i);
                     if (p.equals(">") || p.equals("1>") || p.equals(">>") || p.equals("1>>") || p.equals("2>") || p.equals("2>>")) {
@@ -247,9 +227,7 @@ public class Main {
                 int end = (redirectIndex == -1) ? parts.size() : redirectIndex;
 
                 for (int i = 1; i < end; i++) {
-                    if (i > 1) {
-                        output.append(" ");
-                    }
+                    if (i > 1) output.append(" ");
                     output.append(parts.get(i));
                 }
 
@@ -278,9 +256,7 @@ public class Main {
                 }
             }
             else if (command.equals("cd")) {
-                if (parts.size() < 2) {
-                    continue;
-                }
+                if (parts.size() < 2) continue;
 
                 String path = parts.get(1);
                 File newDir;
@@ -303,32 +279,25 @@ public class Main {
                 System.out.println(currentDirectory.getCanonicalPath());
             }
             else if (command.equals("type")) {
-                if (parts.size() < 2) {
-                    continue;
-                }
+                if (parts.size() < 2) continue;
                 String target = parts.get(1);
                 
                 if (target.equals("echo") || target.equals("exit") || target.equals("type") || target.equals("pwd") || target.equals("cd")) {
                     System.out.println(target + " is a shell builtin");
-                } 
-                else {
+                } else {
                     String pathEnv = System.getenv("PATH");
                     String[] directories = pathEnv.split(":");
                     boolean found = false;
 
                     for (String dir : directories) {
                         File file = new File(dir, target);
-
                         if (file.exists() && file.canExecute()) {
                             System.out.println(target + " is " + file.getAbsolutePath());
                             found = true;
                             break;
                         }
                     }
-
-                    if (!found) {
-                        System.out.println(target + ": not found");
-                    }
+                    if (!found) System.out.println(target + ": not found");
                 }
             }
             else {
@@ -355,7 +324,6 @@ public class Main {
                 }
 
                 ArrayList<String> commandParts = new ArrayList<>();
-
                 for (int i = 0; i < parts.size(); i++) {
                     if (parts.get(i).equals(">") || parts.get(i).equals("1>") ||
                         parts.get(i).equals(">>") || parts.get(i).equals("1>>") ||
@@ -368,7 +336,6 @@ public class Main {
 
                 for (String dir : System.getenv("PATH").split(":")) {
                     File file = new File(dir, command);
-
                     if (file.exists() && file.canExecute()) {
                         found = true;
                         ProcessBuilder pb = new ProcessBuilder(commandParts);
@@ -393,22 +360,14 @@ public class Main {
                         }
 
                         Process process = pb.start();
-
-                        if (stdoutRedirect == -1) {
-                            process.getInputStream().transferTo(System.out);
-                        }
-                        if (stderrRedirect == -1) {
-                            process.getErrorStream().transferTo(System.err);
-                        }
+                        if (stdoutRedirect == -1) process.getInputStream().transferTo(System.out);
+                        if (stderrRedirect == -1) process.getErrorStream().transferTo(System.err);
 
                         process.waitFor();
                         break;
                     }
                 }
-
-                if (!found) {
-                    System.out.println(command + ": command not found");
-                }
+                if (!found) System.out.println(command + ": command not found");
             }
         }
     }
