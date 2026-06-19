@@ -7,14 +7,21 @@ public class Main {
 
     StringBuilder current = new StringBuilder();
     boolean inSingleQuote = false;
+    boolean inDoubleQuote = false;
 
     for (int i = 0; i < line.length(); i++) {
         char ch = line.charAt(i);
 
-        if (ch == '\'') {
+        if (ch == '\'' && !inDoubleQuote) {
             inSingleQuote = !inSingleQuote;
         }
-        else if (Character.isWhitespace(ch) && !inSingleQuote) {
+        else if (ch == '"' && !inSingleQuote) {
+            inDoubleQuote = !inDoubleQuote;
+        }
+        else if (Character.isWhitespace(ch)
+                && !inSingleQuote
+                && !inDoubleQuote) {
+
             if (current.length() > 0) {
                 parts.add(current.toString());
                 current.setLength(0);
