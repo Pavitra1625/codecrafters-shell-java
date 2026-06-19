@@ -147,12 +147,15 @@ public class Main {
                 outThread.start();
                 errThread.start();
 
+                // head exits after reading enough data
+                p2.waitFor();
+
+                // stop tail -f
+                p1.destroy();
+
                 pipeThread.join();
                 outThread.join();
                 errThread.join();
-
-                p1.waitFor();
-                p2.waitFor();
 
                 continue;
             }
