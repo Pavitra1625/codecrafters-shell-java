@@ -75,7 +75,6 @@ public class Main {
 
             ArrayList<String> parts = parse(line);
             
-            // Check if pipeline is present
             boolean hasPipe = false;
             for (String p : parts) {
                 if (p.equals("|")) {
@@ -85,7 +84,6 @@ public class Main {
             }
 
             if (hasPipe) {
-                // Split all parts into individual sub-commands
                 List<List<String>> commands = new ArrayList<>();
                 List<String> currentCmd = new ArrayList<>();
                 for (String p : parts) {
@@ -98,11 +96,11 @@ public class Main {
                 }
                 commands.add(currentCmd);
 
-                // Setup variables to chain the streams across multi-stages
                 final File finalCurrentDirectory = currentDirectory;
                 InputStream currentIn = null; 
                 List<Process> activeProcesses = new ArrayList<>();
                 List<Thread> activeThreads = new ArrayList<>();
+                List<AutoCloseable> streamsToClose = new ArrayList<>();
 
                 for (int i = 0; i < commands.size(); i++) {
                     List<String> cmdParts = commands.get(i);
@@ -110,12 +108,13 @@ public class Main {
                     boolean isBuiltin = cmdName.equals("echo") || cmdName.equals("type") || cmdName.equals("pwd") || cmdName.equals("exit") || cmdName.equals("cd");
                     boolean isLast = (i == commands.size() - 1);
 
-                    // Determine output location: either next command's pipe or stdout
                     PipedOutputStream stageOut = null;
                     PipedInputStream nextInStream = null;
                     if (!isLast) {
                         stageOut = new PipedOutputStream();
                         nextInStream = new PipedInputStream(stageOut);
+                        streamsToClose.add(stageOut);
+                        streamsToClose.add(nextInStream);
                     }
 
                     final InputStream finalCurrentIn = currentIn;
@@ -123,18 +122,13 @@ public class Main {
 
                     if (isBuiltin) {
                         Thread builtinThread = new Thread(() -> {
-                            // If this built-in doesn't accept input but has input upstream, drain it
                             if (finalCurrentIn != null) {
-                                Thread drainer = new Thread(() -> {
-                                    try (InputStream in = finalCurrentIn) {
-                                        byte[] buf = new byte[4096];
-                                        while (in.read(buf) != -1) {}
-                                    } catch (Exception e) {}
-                                });
-                                drainer.start();
+                                try {
+                                    byte[] buf = new byte[4096];
+                                    while (finalCurrentIn.read(buf) != -1) {}
+                                } catch (Exception e) {}
                             }
 
-                            // Output target routing
                             try (PrintStream ps = (finalStageOut != null) ? new PrintStream(finalStageOut) : System.out) {
                                 if (cmdName.equals("echo")) {
                                     StringBuilder text = new StringBuilder();
@@ -162,19 +156,21 @@ public class Main {
                                         if (!found) ps.println(target + ": not found");
                                     }
                                 }
-                            } catch (Exception e) {}
+                            } catch (Exception e) {} finally {
+                                if (finalStageOut != null) {
+                                    try { finalStageOut.close(); } catch (Exception e) {}
+                                }
+                            }
                         });
                         builtinThread.start();
                         activeThreads.add(builtinThread);
 
                     } else {
-                        // External process execution execution path
                         try {
                             ProcessBuilder pb = new ProcessBuilder(cmdParts).directory(finalCurrentDirectory);
                             Process p = pb.start();
                             activeProcesses.add(p);
 
-                            // Pipe upstream data to this process's stdin
                             if (finalCurrentIn != null) {
                                 Thread pumpThread = new Thread(() -> {
                                     try (InputStream in = finalCurrentIn;
@@ -193,7 +189,6 @@ public class Main {
                                 p.getOutputStream().close();
                             }
 
-                            // Forward this process's output down the pipeline chain
                             if (isLast) {
                                 p.getInputStream().transferTo(System.out);
                                 p.getErrorStream().transferTo(System.err);
@@ -207,7 +202,11 @@ public class Main {
                                             out.write(buffer, 0, read);
                                             out.flush();
                                         }
-                                    } catch (Exception e) {}
+                                    } catch (Exception e) {} finally {
+                                        if (finalStageOut != null) {
+                                            try { finalStageOut.close(); } catch (Exception e) {}
+                                        }
+                                    }
                                 });
                                 forwardThread.start();
                                 activeThreads.add(forwardThread);
@@ -215,19 +214,22 @@ public class Main {
 
                         } catch (Exception e) {
                             System.out.println(cmdName + ": command not found");
+                            if (finalStageOut != null) {
+                                try { finalStageOut.close(); } catch (Exception ex) {}
+                            }
                         }
                     }
-
-                    // Shift inputs down the line for the next loop iteration
                     currentIn = nextInStream;
                 }
 
-                // Await termination of final external nodes and clear pipeline frames
                 for (Process p : activeProcesses) {
                     try { p.waitFor(); } catch (Exception e) {}
                 }
                 for (Thread t : activeThreads) {
                     try { t.join(); } catch (Exception e) {}
+                }
+                for (AutoCloseable s : streamsToClose) {
+                    try { s.close(); } catch (Exception e) {}
                 }
                 continue;
             }
