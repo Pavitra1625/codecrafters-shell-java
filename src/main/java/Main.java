@@ -176,19 +176,44 @@ public class Main {
             else {
                 boolean found = false;
 
+                int redirectIndex = -1;
+
+                for (int i = 0; i < parts.size(); i++) {
+                    if (parts.get(i).equals(">") || parts.get(i).equals("1>")) {
+                        redirectIndex = i;
+                        break;
+                    }
+                }
+
+                ArrayList<String> commandParts = new ArrayList<>();
+
+                int end = (redirectIndex == -1) ? parts.size() : redirectIndex;
+
+                for (int i = 0; i < end; i++) {
+                    commandParts.add(parts.get(i));
+                }
+
                 for (String dir : System.getenv("PATH").split(":")) {
                     File file = new File(dir, command);
 
                     if (file.exists() && file.canExecute()) {
                         found = true;
 
-                        ProcessBuilder pb = new ProcessBuilder(parts);
-                        pb.directory(currentDirectory); 
+                        ProcessBuilder pb = new ProcessBuilder(commandParts);
+                        pb.directory(currentDirectory);
+
+                        if (redirectIndex != -1) {
+                            String fileName = parts.get(redirectIndex + 1);
+                            pb.redirectOutput(new File(fileName));
+                        }
+
                         Process process = pb.start();
 
-                        process.getInputStream().transferTo(System.out);
-                        process.waitFor();
+                        if (redirectIndex == -1) {
+                            process.getInputStream().transferTo(System.out);
+                        }
 
+                        process.waitFor();
                         break;
                     }
                 }
