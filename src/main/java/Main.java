@@ -85,10 +85,13 @@ public class Main {
                 break; 
             }
             else if (command.equals("echo")) {
+
                 int redirectIndex = -1;
 
                 for (int i = 1; i < parts.size(); i++) {
-                    if (parts.get(i).equals(">") || parts.get(i).equals("1>")) {
+                    String p = parts.get(i);
+
+                    if (p.equals(">") || p.equals("1>") || p.equals("2>")) {
                         redirectIndex = i;
                         break;
                     }
@@ -105,14 +108,32 @@ public class Main {
                     output.append(parts.get(i));
                 }
 
+                // No redirection
                 if (redirectIndex == -1) {
                     System.out.println(output);
-                } else {
+                }
+
+                // stdout redirection (> or 1>)
+                else if (parts.get(redirectIndex).equals(">") ||
+                        parts.get(redirectIndex).equals("1>")) {
+
                     String fileName = parts.get(redirectIndex + 1);
 
                     try (PrintWriter writer = new PrintWriter(fileName)) {
                         writer.println(output);
                     }
+                }
+
+                // stderr redirection (2>)
+                else if (parts.get(redirectIndex).equals("2>")) {
+
+                    String fileName = parts.get(redirectIndex + 1);
+
+                    // echo produces no stderr, but shell should create/truncate the file
+                    try (PrintWriter writer = new PrintWriter(fileName)) {
+                    }
+
+                    System.out.println(output);
                 }
             }
             else if (command.equals("cd")) {
