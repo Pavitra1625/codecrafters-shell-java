@@ -12,7 +12,18 @@ public class Main {
     for (int i = 0; i < line.length(); i++) {
         char ch = line.charAt(i);
 
-        if (ch == '\\' && !inSingleQuote && !inDoubleQuote) {
+        if (ch == '\\' && inDoubleQuote) {
+            if (i + 1 < line.length()) {
+                char next = line.charAt(i + 1);
+                if (next == '"' || next == '\\') {
+                    current.append(next);
+                    i++;
+                } else {
+                    current.append('\\');
+                }
+            }
+        }
+        else if (ch == '\\' && !inSingleQuote && !inDoubleQuote) {
             if (i + 1 < line.length()) {
                 current.append(line.charAt(i + 1));
                 i++;
