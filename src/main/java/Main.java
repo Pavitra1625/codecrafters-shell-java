@@ -101,64 +101,52 @@ public class Main {
             }
             if (pipeIndex != -1) {
 
-                ArrayList<String> left = new ArrayList<>();
-                ArrayList<String> right = new ArrayList<>();
+    ArrayList<String> left = new ArrayList<>();
+    ArrayList<String> right = new ArrayList<>();
 
-                for (int i = 0; i < pipeIndex; i++) {
-                    left.add(parts.get(i));
-                }
+    for (int i = 0; i < pipeIndex; i++) {
+        left.add(parts.get(i));
+    }
 
-                for (int i = pipeIndex + 1; i < parts.size(); i++) {
-                    right.add(parts.get(i));
-                }
+    for (int i = pipeIndex + 1; i < parts.size(); i++) {
+        right.add(parts.get(i));
+    }
 
-                ProcessBuilder pb1 = new ProcessBuilder(left);
-                pb1.directory(currentDirectory);
+    ProcessBuilder pb1 = new ProcessBuilder(left);
+    pb1.directory(currentDirectory);
 
-                ProcessBuilder pb2 = new ProcessBuilder(right);
-                pb2.directory(currentDirectory);
+    ProcessBuilder pb2 = new ProcessBuilder(right);
+    pb2.directory(currentDirectory);
 
-                Process p1 = pb1.start();
-                Process p2 = pb2.start();
+    Process p1 = pb1.start();
+    Process p2 = pb2.start();
 
-                Thread pipeThread = new Thread(() -> {
-                    try {
-                        p1.getInputStream().transferTo(p2.getOutputStream());
-                        p2.getOutputStream().close();
-                    } catch (Exception e) {
-                    }
-                });
+    Thread pipeThread = new Thread(() -> {
+        try {
+            p1.getInputStream().transferTo(p2.getOutputStream());
+            p2.getOutputStream().close();
+        } catch (Exception e) {
+        }
+    });
 
-                Thread outThread = new Thread(() -> {
-                    try {
-                        p2.getInputStream().transferTo(System.out);
-                    } catch (Exception e) {
-                    }
-                });
+    pipeThread.start();
 
-                Thread errThread = new Thread(() -> {
-                    try {
-                        p2.getErrorStream().transferTo(System.err);
-                    } catch (Exception e) {
-                    }
-                });
+    // Print output from second command
+    p2.getInputStream().transferTo(System.out);
+    p2.getErrorStream().transferTo(System.err);
 
-                pipeThread.start();
-                outThread.start();
-                errThread.start();
+    // Wait for head
+    p2.waitFor();
 
-                // head exits after reading enough data
-                p2.waitFor();
+    // Kill tail -f
+    if (p1.isAlive()) {
+        p1.destroyForcibly();
+    }
 
-                // stop tail -f
-                p1.destroy();
+    pipeThread.join();
 
-                pipeThread.join();
-                outThread.join();
-                errThread.join();
-
-                continue;
-            }
+    continue;
+}
             else if (command.equals("exit")) {
                 break; 
             }
@@ -223,9 +211,18 @@ public class Main {
                     }
 
                     // 2>
-                    else if (op.equals("2>") || op.equals("2>>")) {
+                    else if (op.equals("2>")) {
 
                         try (PrintWriter writer = new PrintWriter(fileName)) {
+                        }
+
+                        System.out.println(output);
+                    }
+                    else if (op.equals("2>>")) {
+
+                        try (BufferedWriter writer =
+                                new BufferedWriter(
+                                    new FileWriter(fileName, true))) {
                         }
 
                         System.out.println(output);
