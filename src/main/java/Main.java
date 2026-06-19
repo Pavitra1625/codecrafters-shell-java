@@ -1,4 +1,6 @@
+import java.io.BufferedWriter;
 import java.io.File;
+import java.io.FileWriter;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Scanner;
@@ -91,7 +93,12 @@ public class Main {
                 for (int i = 1; i < parts.size(); i++) {
                     String p = parts.get(i);
 
-                    if (p.equals(">") || p.equals("1>") || p.equals("2>")) {
+                    if (p.equals(">") ||
+                        p.equals("1>") ||
+                        p.equals(">>") ||
+                        p.equals("1>>") ||
+                        p.equals("2>")) {
+
                         redirectIndex = i;
                         break;
                     }
@@ -99,7 +106,9 @@ public class Main {
 
                 StringBuilder output = new StringBuilder();
 
-                int end = (redirectIndex == -1) ? parts.size() : redirectIndex;
+                int end = (redirectIndex == -1)
+                        ? parts.size()
+                        : redirectIndex;
 
                 for (int i = 1; i < end; i++) {
                     if (i > 1) {
@@ -108,32 +117,42 @@ public class Main {
                     output.append(parts.get(i));
                 }
 
-                // No redirection
                 if (redirectIndex == -1) {
                     System.out.println(output);
                 }
+                else {
 
-                // stdout redirection (> or 1>)
-                else if (parts.get(redirectIndex).equals(">") ||
-                        parts.get(redirectIndex).equals("1>")) {
-
+                    String op = parts.get(redirectIndex);
                     String fileName = parts.get(redirectIndex + 1);
 
-                    try (PrintWriter writer = new PrintWriter(fileName)) {
-                        writer.println(output);
-                    }
-                }
+                    // > or 1>
+                    if (op.equals(">") || op.equals("1>")) {
 
-                // stderr redirection (2>)
-                else if (parts.get(redirectIndex).equals("2>")) {
-
-                    String fileName = parts.get(redirectIndex + 1);
-
-                    // echo produces no stderr, but shell should create/truncate the file
-                    try (PrintWriter writer = new PrintWriter(fileName)) {
+                        try (PrintWriter writer = new PrintWriter(fileName)) {
+                            writer.println(output);
+                        }
                     }
 
-                    System.out.println(output);
+                    // >> or 1>>
+                    else if (op.equals(">>") || op.equals("1>>")) {
+
+                        try (BufferedWriter writer =
+                                new BufferedWriter(
+                                    new FileWriter(fileName, true))) {
+
+                            writer.write(output.toString());
+                            writer.newLine();
+                        }
+                    }
+
+                    // 2>
+                    else if (op.equals("2>")) {
+
+                        try (PrintWriter writer = new PrintWriter(fileName)) {
+                        }
+
+                        System.out.println(output);
+                    }
                 }
             }
             else if (command.equals("cd")) {
@@ -200,11 +219,26 @@ public class Main {
                 int stdoutRedirect = -1;
                 int stderrRedirect = -1;
 
+                boolean appendStdout = false;
+
                 for (int i = 0; i < parts.size(); i++) {
-                    if (parts.get(i).equals(">") || parts.get(i).equals("1>")) {
+
+                    if (parts.get(i).equals(">") ||
+                        parts.get(i).equals("1>")) {
+
                         stdoutRedirect = i;
+                        appendStdout = false;
                     }
+
+                    else if (parts.get(i).equals(">>") ||
+                            parts.get(i).equals("1>>")) {
+
+                        stdoutRedirect = i;
+                        appendStdout = true;
+                    }
+
                     else if (parts.get(i).equals("2>")) {
+
                         stderrRedirect = i;
                     }
                 }
@@ -215,6 +249,8 @@ public class Main {
 
                     if (parts.get(i).equals(">") ||
                         parts.get(i).equals("1>") ||
+                        parts.get(i).equals(">>") ||
+                        parts.get(i).equals("1>>") ||
                         parts.get(i).equals("2>")) {
 
                         i++; // skip filename after redirect operator
@@ -234,8 +270,18 @@ public class Main {
                         pb.directory(currentDirectory);
 
                         if (stdoutRedirect != -1) {
+
                             String fileName = parts.get(stdoutRedirect + 1);
-                            pb.redirectOutput(new File(fileName));
+
+                            if (appendStdout) {
+                                pb.redirectOutput(
+                                    ProcessBuilder.Redirect.appendTo(
+                                        new File(fileName)
+                                    )
+                                );
+                            } else {
+                                pb.redirectOutput(new File(fileName));
+                            }
                         }
 
                         if (stderrRedirect != -1) {
