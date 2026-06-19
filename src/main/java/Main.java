@@ -112,6 +112,77 @@ public class Main {
         right.add(parts.get(i));
     }
 
+    String leftCmd = left.get(0);
+    String rightCmd = right.get(0);
+
+    // echo ... | command
+    if (leftCmd.equals("echo")) {
+
+        StringBuilder text = new StringBuilder();
+
+        for (int i = 1; i < left.size(); i++) {
+            if (i > 1) {
+                text.append(" ");
+            }
+            text.append(left.get(i));
+        }
+
+        text.append("\n");
+
+        ProcessBuilder pb = new ProcessBuilder(right);
+        pb.directory(currentDirectory);
+
+        Process process = pb.start();
+
+        process.getOutputStream().write(text.toString().getBytes());
+        process.getOutputStream().close();
+
+        process.getInputStream().transferTo(System.out);
+        process.getErrorStream().transferTo(System.err);
+
+        process.waitFor();
+        continue;
+    }
+
+    // command | type builtin
+    if (rightCmd.equals("type")) {
+
+        if (right.size() >= 2) {
+
+            String target = right.get(1);
+
+            if (target.equals("echo") ||
+                target.equals("exit") ||
+                target.equals("type") ||
+                target.equals("pwd") ||
+                target.equals("cd")) {
+
+                System.out.println(target + " is a shell builtin");
+            }
+            else {
+
+                boolean found = false;
+
+                for (String dir : System.getenv("PATH").split(":")) {
+                    File file = new File(dir, target);
+
+                    if (file.exists() && file.canExecute()) {
+                        System.out.println(target + " is " + file.getAbsolutePath());
+                        found = true;
+                        break;
+                    }
+                }
+
+                if (!found) {
+                    System.out.println(target + ": not found");
+                }
+            }
+        }
+
+        continue;
+    }
+
+    // normal external command pipeline
     ProcessBuilder pb1 = new ProcessBuilder(left);
     pb1.directory(currentDirectory);
 
@@ -122,30 +193,20 @@ public class Main {
     Process p2 = pb2.start();
 
     Thread pipeThread = new Thread(() -> {
-    try (java.io.InputStream in = p1.getInputStream();
-         java.io.OutputStream out = p2.getOutputStream()) {
-        
-        byte[] buffer = new byte[4096];
-        int read;
-        while ((read = in.read(buffer)) != -1) {
-            out.write(buffer, 0, read);
-            out.flush(); // Crucial: forces data into p2 immediately
+        try {
+            p1.getInputStream().transferTo(p2.getOutputStream());
+            p2.getOutputStream().close();
+        } catch (Exception e) {
         }
-    } catch (Exception e) {
-        // Handle or ignore safely
-    }
-});
+    });
 
     pipeThread.start();
 
-    // Print output from second command
     p2.getInputStream().transferTo(System.out);
     p2.getErrorStream().transferTo(System.err);
 
-    // Wait for head
     p2.waitFor();
 
-    // Kill tail -f
     if (p1.isAlive()) {
         p1.destroyForcibly();
     }
