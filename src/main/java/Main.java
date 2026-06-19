@@ -89,6 +89,9 @@ public class Main {
                 String leftCmd = left.get(0);
                 String rightCmd = right.get(0);
 
+                // Local copy to comply with Java's lambda expression scopes
+                final File finalCurrentDirectory = currentDirectory;
+
                 boolean isLeftBuiltin = leftCmd.equals("echo") || leftCmd.equals("type") || leftCmd.equals("pwd") || leftCmd.equals("exit") || leftCmd.equals("cd");
                 boolean isRightBuiltin = rightCmd.equals("echo") || rightCmd.equals("type") || rightCmd.equals("pwd") || rightCmd.equals("exit") || rightCmd.equals("cd");
 
@@ -110,7 +113,7 @@ public class Main {
                                 }
                                 ps.println(text);
                             } else if (leftCmd.equals("pwd")) {
-                                ps.println(currentDirectory.getCanonicalPath());
+                                ps.println(finalCurrentDirectory.getCanonicalPath());
                             } else if (leftCmd.equals("type") && left.size() > 1) {
                                 String target = left.get(1);
                                 if (target.equals("echo") || target.equals("exit") || target.equals("type") || target.equals("pwd") || target.equals("cd")) {
@@ -133,7 +136,7 @@ public class Main {
                     leftThread.start();
                 } else {
                     try {
-                        p1 = new ProcessBuilder(left).directory(currentDirectory).start();
+                        p1 = new ProcessBuilder(left).directory(finalCurrentDirectory).start();
                     } catch (Exception e) {
                         System.out.println(leftCmd + ": command not found");
                     }
@@ -175,13 +178,13 @@ public class Main {
                         }
                         System.out.println(text);
                     } else if (rightCmd.equals("pwd")) {
-                        System.out.println(currentDirectory.getCanonicalPath());
+                        System.out.println(finalCurrentDirectory.getCanonicalPath());
                     }
 
                     if (p1 != null && p1.isAlive()) p1.destroyForcibly();
                 } else {
                     try {
-                        ProcessBuilder pb2 = new ProcessBuilder(right).directory(currentDirectory);
+                        ProcessBuilder pb2 = new ProcessBuilder(right).directory(finalCurrentDirectory);
                         Process p2 = pb2.start();
 
                         Process finalP1 = p1;
