@@ -1,8 +1,14 @@
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.PipedInputStream;
+import java.io.PipedOutputStream;
+import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Scanner;
 
 public class Main {
@@ -62,162 +68,173 @@ public class Main {
             System.out.print("$ ");
             System.out.flush();
 
-            if (!sc.hasNextLine()) {
-                break;
-            }
+            if (!sc.hasNextLine()) break;
 
             String line = sc.nextLine().trim();
-            if (line.isEmpty()) {
-                continue;
-            }
+            if (line.isEmpty()) continue;
 
             ArrayList<String> parts = parse(line);
-            String command = parts.get(0);
-            int pipeIndex = -1;
-
-            for (int i = 0; i < parts.size(); i++) {
-                if (parts.get(i).equals("|")) {
-                    pipeIndex = i;
+            
+            // Check if pipeline is present
+            boolean hasPipe = false;
+            for (String p : parts) {
+                if (p.equals("|")) {
+                    hasPipe = true;
                     break;
                 }
             }
 
-            if (pipeIndex != -1) {
-                ArrayList<String> left = new ArrayList<>(parts.subList(0, pipeIndex));
-                ArrayList<String> right = new ArrayList<>(parts.subList(pipeIndex + 1, parts.size()));
-
-                String leftCmd = left.get(0);
-                String rightCmd = right.get(0);
-
-                // Local copy to comply with Java's lambda expression scopes
-                final File finalCurrentDirectory = currentDirectory;
-
-                boolean isLeftBuiltin = leftCmd.equals("echo") || leftCmd.equals("type") || leftCmd.equals("pwd") || leftCmd.equals("exit") || leftCmd.equals("cd");
-                boolean isRightBuiltin = rightCmd.equals("echo") || rightCmd.equals("type") || rightCmd.equals("pwd") || rightCmd.equals("exit") || rightCmd.equals("cd");
-
-                java.io.PipedOutputStream pipedOut = new java.io.PipedOutputStream();
-                java.io.PipedInputStream pipedIn = new java.io.PipedInputStream(pipedOut);
-
-                Process p1 = null;
-                Thread leftThread = null;
-
-                // --- 1. HANDLE LEFT COMMAND ---
-                if (isLeftBuiltin) {
-                    leftThread = new Thread(() -> {
-                        try (java.io.PrintStream ps = new java.io.PrintStream(pipedOut)) {
-                            if (leftCmd.equals("echo")) {
-                                StringBuilder text = new StringBuilder();
-                                for (int i = 1; i < left.size(); i++) {
-                                    if (i > 1) text.append(" ");
-                                    text.append(left.get(i));
-                                }
-                                ps.println(text);
-                            } else if (leftCmd.equals("pwd")) {
-                                ps.println(finalCurrentDirectory.getCanonicalPath());
-                            } else if (leftCmd.equals("type") && left.size() > 1) {
-                                String target = left.get(1);
-                                if (target.equals("echo") || target.equals("exit") || target.equals("type") || target.equals("pwd") || target.equals("cd")) {
-                                    ps.println(target + " is a shell builtin");
-                                } else {
-                                    boolean found = false;
-                                    for (String dir : System.getenv("PATH").split(":")) {
-                                        File file = new File(dir, target);
-                                        if (file.exists() && file.canExecute()) {
-                                            ps.println(target + " is " + file.getAbsolutePath());
-                                            found = true;
-                                            break;
-                                        }
-                                    }
-                                    if (!found) ps.println(target + ": not found");
-                                }
-                            }
-                        } catch (Exception e) {}
-                    });
-                    leftThread.start();
-                } else {
-                    try {
-                        p1 = new ProcessBuilder(left).directory(finalCurrentDirectory).start();
-                    } catch (Exception e) {
-                        System.out.println(leftCmd + ": command not found");
+            if (hasPipe) {
+                // Split all parts into individual sub-commands
+                List<List<String>> commands = new ArrayList<>();
+                List<String> currentCmd = new ArrayList<>();
+                for (String p : parts) {
+                    if (p.equals("|")) {
+                        commands.add(currentCmd);
+                        currentCmd = new ArrayList<>();
+                    } else {
+                        currentCmd.add(p);
                     }
                 }
+                commands.add(currentCmd);
 
-                // --- 2. HANDLE RIGHT COMMAND ---
-                if (isRightBuiltin) {
-                    Process finalP1 = p1;
-                    new Thread(() -> {
-                        try (java.io.InputStream in = isLeftBuiltin ? pipedIn : (finalP1 != null ? finalP1.getInputStream() : null)) {
-                            if (in != null) {
-                                byte[] buf = new byte[4096];
-                                while (in.read(buf) != -1) {} 
-                            }
-                        } catch (Exception e) {}
-                    }).start();
+                // Setup variables to chain the streams across multi-stages
+                final File finalCurrentDirectory = currentDirectory;
+                InputStream currentIn = null; 
+                List<Process> activeProcesses = new ArrayList<>();
+                List<Thread> activeThreads = new ArrayList<>();
 
-                    if (rightCmd.equals("type") && right.size() > 1) {
-                        String target = right.get(1);
-                        if (target.equals("echo") || target.equals("exit") || target.equals("type") || target.equals("pwd") || target.equals("cd")) {
-                            System.out.println(target + " is a shell builtin");
-                        } else {
-                            boolean found = false;
-                            for (String dir : System.getenv("PATH").split(":")) {
-                                File file = new File(dir, target);
-                                if (file.exists() && file.canExecute()) {
-                                    System.out.println(target + " is " + file.getAbsolutePath());
-                                    found = true;
-                                    break;
-                                }
-                            }
-                            if (!found) System.out.println(target + ": not found");
-                        }
-                    } else if (rightCmd.equals("echo")) {
-                        StringBuilder text = new StringBuilder();
-                        for (int i = 1; i < right.size(); i++) {
-                            if (i > 1) text.append(" ");
-                            text.append(right.get(i));
-                        }
-                        System.out.println(text);
-                    } else if (rightCmd.equals("pwd")) {
-                        System.out.println(finalCurrentDirectory.getCanonicalPath());
+                for (int i = 0; i < commands.size(); i++) {
+                    List<String> cmdParts = commands.get(i);
+                    String cmdName = cmdParts.get(0);
+                    boolean isBuiltin = cmdName.equals("echo") || cmdName.equals("type") || cmdName.equals("pwd") || cmdName.equals("exit") || cmdName.equals("cd");
+                    boolean isLast = (i == commands.size() - 1);
+
+                    // Determine output location: either next command's pipe or stdout
+                    PipedOutputStream stageOut = null;
+                    PipedInputStream nextInStream = null;
+                    if (!isLast) {
+                        stageOut = new PipedOutputStream();
+                        nextInStream = new PipedInputStream(stageOut);
                     }
 
-                    if (p1 != null && p1.isAlive()) p1.destroyForcibly();
-                } else {
-                    try {
-                        ProcessBuilder pb2 = new ProcessBuilder(right).directory(finalCurrentDirectory);
-                        Process p2 = pb2.start();
+                    final InputStream finalCurrentIn = currentIn;
+                    final PipedOutputStream finalStageOut = stageOut;
 
-                        Process finalP1 = p1;
-                        Thread pipeThread = new Thread(() -> {
-                            try (java.io.InputStream in = isLeftBuiltin ? pipedIn : (finalP1 != null ? finalP1.getInputStream() : null);
-                                 java.io.OutputStream out = p2.getOutputStream()) {
-                                if (in != null) {
-                                    byte[] buffer = new byte[4096];
-                                    int read;
-                                    while ((read = in.read(buffer)) != -1) {
-                                        out.write(buffer, 0, read);
-                                        out.flush();
+                    if (isBuiltin) {
+                        Thread builtinThread = new Thread(() -> {
+                            // If this built-in doesn't accept input but has input upstream, drain it
+                            if (finalCurrentIn != null) {
+                                Thread drainer = new Thread(() -> {
+                                    try (InputStream in = finalCurrentIn) {
+                                        byte[] buf = new byte[4096];
+                                        while (in.read(buf) != -1) {}
+                                    } catch (Exception e) {}
+                                });
+                                drainer.start();
+                            }
+
+                            // Output target routing
+                            try (PrintStream ps = (finalStageOut != null) ? new PrintStream(finalStageOut) : System.out) {
+                                if (cmdName.equals("echo")) {
+                                    StringBuilder text = new StringBuilder();
+                                    for (int j = 1; j < cmdParts.size(); j++) {
+                                        if (j > 1) text.append(" ");
+                                        text.append(cmdParts.get(j));
+                                    }
+                                    ps.println(text);
+                                } else if (cmdName.equals("pwd")) {
+                                    ps.println(finalCurrentDirectory.getCanonicalPath());
+                                } else if (cmdName.equals("type") && cmdParts.size() > 1) {
+                                    String target = cmdParts.get(1);
+                                    if (target.equals("echo") || target.equals("exit") || target.equals("type") || target.equals("pwd") || target.equals("cd")) {
+                                        ps.println(target + " is a shell builtin");
+                                    } else {
+                                        boolean found = false;
+                                        for (String dir : System.getenv("PATH").split(":")) {
+                                            File file = new File(dir, target);
+                                            if (file.exists() && file.canExecute()) {
+                                                ps.println(target + " is " + file.getAbsolutePath());
+                                                found = true;
+                                                break;
+                                            }
+                                        }
+                                        if (!found) ps.println(target + ": not found");
                                     }
                                 }
                             } catch (Exception e) {}
                         });
-                        pipeThread.start();
+                        builtinThread.start();
+                        activeThreads.add(builtinThread);
 
-                        p2.getInputStream().transferTo(System.out);
-                        p2.getErrorStream().transferTo(System.err);
-                        p2.waitFor();
+                    } else {
+                        // External process execution execution path
+                        try {
+                            ProcessBuilder pb = new ProcessBuilder(cmdParts).directory(finalCurrentDirectory);
+                            Process p = pb.start();
+                            activeProcesses.add(p);
 
-                        if (finalP1 != null && finalP1.isAlive()) finalP1.destroyForcibly();
-                        pipeThread.join();
-                    } catch (Exception e) {
-                        System.out.println(rightCmd + ": command not found");
+                            // Pipe upstream data to this process's stdin
+                            if (finalCurrentIn != null) {
+                                Thread pumpThread = new Thread(() -> {
+                                    try (InputStream in = finalCurrentIn;
+                                         OutputStream out = p.getOutputStream()) {
+                                        byte[] buffer = new byte[4096];
+                                        int read;
+                                        while ((read = in.read(buffer)) != -1) {
+                                            out.write(buffer, 0, read);
+                                            out.flush();
+                                        }
+                                    } catch (Exception e) {}
+                                });
+                                pumpThread.start();
+                                activeThreads.add(pumpThread);
+                            } else {
+                                p.getOutputStream().close();
+                            }
+
+                            // Forward this process's output down the pipeline chain
+                            if (isLast) {
+                                p.getInputStream().transferTo(System.out);
+                                p.getErrorStream().transferTo(System.err);
+                            } else {
+                                Thread forwardThread = new Thread(() -> {
+                                    try (InputStream in = p.getInputStream();
+                                         OutputStream out = finalStageOut) {
+                                        byte[] buffer = new byte[4096];
+                                        int read;
+                                        while ((read = in.read(buffer)) != -1) {
+                                            out.write(buffer, 0, read);
+                                            out.flush();
+                                        }
+                                    } catch (Exception e) {}
+                                });
+                                forwardThread.start();
+                                activeThreads.add(forwardThread);
+                            }
+
+                        } catch (Exception e) {
+                            System.out.println(cmdName + ": command not found");
+                        }
                     }
+
+                    // Shift inputs down the line for the next loop iteration
+                    currentIn = nextInStream;
                 }
 
-                if (leftThread != null) leftThread.join();
+                // Await termination of final external nodes and clear pipeline frames
+                for (Process p : activeProcesses) {
+                    try { p.waitFor(); } catch (Exception e) {}
+                }
+                for (Thread t : activeThreads) {
+                    try { t.join(); } catch (Exception e) {}
+                }
                 continue;
             }
-            else if (command.equals("exit")) {
+
+            // --- STANDALONE COMMAND EXECUTION LOGIC (NO PIPES) ---
+            String command = parts.get(0);
+            if (command.equals("exit")) {
                 break; 
             }
             else if (command.equals("echo")) {
@@ -379,4 +396,3 @@ public class Main {
         }
     }
 }
-
