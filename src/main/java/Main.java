@@ -94,23 +94,116 @@ public class Main {
                     pipeline.add(currentCmd);
                 }
 
-                List<ProcessBuilder> builders = new ArrayList<>();
-                for (ArrayList<String> cmdParts : pipeline) {
-                    builders.add(new ProcessBuilder(cmdParts).directory(currentDirectory));
+                java.io.InputStream inputSource = System.in;
+                List<Thread> activeThreads = new ArrayList<>();
+                List<Process> activeProcesses = new ArrayList<>();
+
+                for (int i = 0; i < pipeline.size(); i++) {
+                    ArrayList<String> cmdParts = pipeline.get(i);
+                    String cmdName = cmdParts.get(0);
+                    boolean isLast = (i == pipeline.size() - 1);
+
+                    java.io.PipedOutputStream stageOut = null;
+                    java.io.PipedInputStream nextInputSource = null;
+                    if (!isLast) {
+                        stageOut = new java.io.PipedOutputStream();
+                        nextInputSource = new java.io.PipedInputStream(stageOut);
+                    }
+
+                    java.io.OutputStream outputTarget = isLast ? System.out : stageOut;
+                    java.io.InputStream finalInputSource = inputSource;
+
+                    boolean isBuiltin = cmdName.equals("echo") || cmdName.equals("type") || 
+                                        cmdName.equals("pwd") || cmdName.equals("exit") || cmdName.equals("cd");
+
+                    if (isBuiltin) {
+                        java.io.PrintStream ps = new java.io.PrintStream(outputTarget);
+                        final File finalCurrentDirectory = currentDirectory;
+                        Thread builtinThread = new Thread(() -> {
+                            try {
+                                if (cmdName.equals("type") && cmdParts.size() > 1) {
+                                    String target = cmdParts.get(1);
+                                    if (target.equals("echo") || target.equals("exit") || target.equals("type") || target.equals("pwd") || target.equals("cd")) {
+                                        ps.println(target + " is a shell builtin");
+                                    } else {
+                                        boolean found = false;
+                                        for (String dir : System.getenv("PATH").split(":")) {
+                                            File file = new File(dir, target);
+                                            if (file.exists() && file.canExecute()) {
+                                                ps.println(target + " is " + file.getAbsolutePath());
+                                                found = true;
+                                                break;
+                                            }
+                                        }
+                                        if (!found) ps.println(target + ": not found");
+                                    }
+                                } else if (cmdName.equals("echo")) {
+                                    StringBuilder text = new StringBuilder();
+                                    for (int j = 1; j < cmdParts.size(); j++) {
+                                        if (j > 1) text.append(" ");
+                                        text.append(cmdParts.get(j));
+                                    }
+                                    ps.println(text);
+                                } else if (cmdName.equals("pwd")) {
+                                    ps.println(finalCurrentDirectory.getCanonicalPath());
+                                }
+                            } catch (Exception e) {
+                            } finally {
+                                ps.flush();
+                                if (!isLast) {
+                                    try { ps.close(); } catch (Exception e) {}
+                                }
+                            }
+                        });
+                        activeThreads.add(builtinThread);
+                        builtinThread.start();
+                    } else {
+                        try {
+                            ProcessBuilder pb = new ProcessBuilder(cmdParts).directory(currentDirectory);
+                            
+                            if (isLast) {
+                                pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+                            }
+                            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+
+                            Process p = pb.start();
+                            activeProcesses.add(p);
+
+                            if (finalInputSource != System.in) {
+                                Thread writerThread = new Thread(() -> {
+                                    try (java.io.OutputStream os = p.getOutputStream()) {
+                                        finalInputSource.transferTo(os);
+                                    } catch (Exception e) {}
+                                });
+                                activeThreads.add(writerThread);
+                                writerThread.start();
+                            }
+
+                            if (!isLast) {
+                                java.io.OutputStream finalOutTarget = outputTarget;
+                                Thread readerThread = new Thread(() -> {
+                                    try (java.io.InputStream is = p.getInputStream()) {
+                                        is.transferTo(finalOutTarget);
+                                    } catch (Exception e) {} finally {
+                                        try { finalOutTarget.close(); } catch (Exception e) {}
+                                    }
+                                });
+                                activeThreads.add(readerThread);
+                                readerThread.start();
+                            }
+
+                        } catch (Exception e) {
+                            System.out.println(cmdName + ": command not found");
+                        }
+                    }
+                    inputSource = nextInputSource;
                 }
 
-                try {
-                    List<Process> processes = ProcessBuilder.startPipeline(builders);
-
-                    Process lastProcess = processes.get(processes.size() - 1);
-                    lastProcess.getInputStream().transferTo(System.out);
-                    lastProcess.getErrorStream().transferTo(System.err);
-
-                    for (Process p : processes) {
-                        p.waitFor();
-                    }
-                } catch (Exception e) {
-                    System.out.println("Pipeline execution failed.");
+                for (Process p : activeProcesses) {
+                    try { p.waitFor(); } catch (Exception e) {}
+                }
+                for (Thread t : activeThreads) {
+                    try { t.join(1000); } catch (Exception e) {}
                 }
                 continue;
             }
