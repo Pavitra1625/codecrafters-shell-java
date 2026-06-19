@@ -100,121 +100,149 @@ public class Main {
                 }
             }
             if (pipeIndex != -1) {
-
-    ArrayList<String> left = new ArrayList<>();
-    ArrayList<String> right = new ArrayList<>();
-
-    for (int i = 0; i < pipeIndex; i++) {
-        left.add(parts.get(i));
-    }
-
-    for (int i = pipeIndex + 1; i < parts.size(); i++) {
-        right.add(parts.get(i));
-    }
+    ArrayList<String> left = new ArrayList<>(parts.subList(0, pipeIndex));
+    ArrayList<String> right = new ArrayList<>(parts.subList(pipeIndex + 1, parts.size()));
 
     String leftCmd = left.get(0);
     String rightCmd = right.get(0);
 
-    // echo ... | command
-    if (leftCmd.equals("echo")) {
+    // Identify if either side is a shell built-in
+    boolean isLeftBuiltin = leftCmd.equals("echo") || leftCmd.equals("type") || leftCmd.equals("pwd") || leftCmd.equals("exit") || leftCmd.equals("cd");
+    boolean isRightBuiltin = rightCmd.equals("echo") || rightCmd.equals("type") || rightCmd.equals("pwd") || rightCmd.equals("exit") || rightCmd.equals("cd");
 
-        StringBuilder text = new StringBuilder();
+    // In-memory streams to transfer data between built-ins and external commands manually
+    java.io.PipedOutputStream pipedOut = new java.io.PipedOutputStream();
+    java.io.PipedInputStream pipedIn = new java.io.PipedInputStream(pipedOut);
 
-        for (int i = 1; i < left.size(); i++) {
-            if (i > 1) {
-                text.append(" ");
-            }
-            text.append(left.get(i));
-        }
+    // --- 1. HANDLE LEFT COMMAND ---
+    Process p1 = null;
+    Thread leftThread = null;
 
-        text.append("\n");
-
-        ProcessBuilder pb = new ProcessBuilder(right);
-        pb.directory(currentDirectory);
-
-        Process process = pb.start();
-
-        process.getOutputStream().write(text.toString().getBytes());
-        process.getOutputStream().close();
-
-        process.getInputStream().transferTo(System.out);
-        process.getErrorStream().transferTo(System.err);
-
-        process.waitFor();
-        continue;
+    if (isLeftBuiltin) {
+        // If left is a built-in, run it in a separate thread and redirect its output to our pipe
+        leftThread = new Thread(() -> {
+            try (java.io.PrintStream ps = new java.io.PrintStream(pipedOut)) {
+                if (leftCmd.equals("echo")) {
+                    StringBuilder text = new StringBuilder();
+                    for (int i = 1; i < left.size(); i++) {
+                        if (i > 1) text.append(" ");
+                        text.append(left.get(i));
+                    }
+                    ps.println(text);
+                } else if (leftCmd.equals("pwd")) {
+                    ps.println(currentDirectory.getCanonicalPath());
+                } else if (leftCmd.equals("type") && left.size() > 1) {
+                    // Re-use your existing type logic here writing to 'ps' instead of System.out
+                    String target = left.get(1);
+                    if (target.equals("echo") || target.equals("exit") || target.equals("type") || target.equals("pwd") || target.equals("cd")) {
+                        ps.println(target + " is a shell builtin");
+                    } else {
+                        boolean found = false;
+                        for (String dir : System.getenv("PATH").split(":")) {
+                            File file = new File(dir, target);
+                            if (file.exists() && file.canExecute()) {
+                                ps.println(target + " is " + file.getAbsolutePath());
+                                found = true;
+                                break;
+                            }
+                        }
+                        if (!found) ps.println(target + ": not found");
+                    }
+                }
+            } catch (Exception e) {}
+        });
+        leftThread.start();
+    } else {
+        // Left is an external binary (e.g., ls)
+        ProcessBuilder pb1 = new ProcessBuilder(left).directory(currentDirectory);
+        p1 = pb1.start();
     }
 
-    // command | type builtin
-    if (rightCmd.equals("type")) {
+    // --- 2. HANDLE RIGHT COMMAND ---
+    if (isRightBuiltin) {
+        // If left was external, we must drain its output into the pipe so the right side doesn't hang
+        if (!isLeftBuiltin && p1 != null) {
+            Process finalP1 = p1;
+            new Thread(() -> {
+                try (java.io.InputStream in = finalP1.getInputStream();
+                     java.io.OutputStream out = pipedOut) {
+                    in.transferTo(out);
+                } catch (Exception e) {}
+            }).start();
+        }
 
-        if (right.size() >= 2) {
-
+        // Run right built-in directly printing to System.out
+        if (rightCmd.equals("type") && right.size() > 1) {
             String target = right.get(1);
-
-            if (target.equals("echo") ||
-                target.equals("exit") ||
-                target.equals("type") ||
-                target.equals("pwd") ||
-                target.equals("cd")) {
-
+            if (target.equals("echo") || target.equals("exit") || target.equals("type") || target.equals("pwd") || target.equals("cd")) {
                 System.out.println(target + " is a shell builtin");
-            }
-            else {
-
+            } else {
                 boolean found = false;
-
                 for (String dir : System.getenv("PATH").split(":")) {
                     File file = new File(dir, target);
-
                     if (file.exists() && file.canExecute()) {
                         System.out.println(target + " is " + file.getAbsolutePath());
                         found = true;
                         break;
                     }
                 }
-
-                if (!found) {
-                    System.out.println(target + ": not found");
-                }
+                if (!found) System.out.println(target + ": not found");
             }
+        } else if (rightCmd.equals("echo")) {
+            StringBuilder text = new StringBuilder();
+            for (int i = 1; i < right.size(); i++) {
+                if (i > 1) text.append(" ");
+                text.append(right.get(i));
+            }
+            System.out.println(text);
+        } else if (rightCmd.equals("pwd")) {
+            System.out.println(currentDirectory.getCanonicalPath());
         }
 
-        continue;
+        if (p1 != null) p1.waitFor();
+    } else {
+        // Right is an external binary (e.g., wc)
+        ProcessBuilder pb2 = new ProcessBuilder(right).directory(currentDirectory);
+        Process p2 = pb2.start();
+
+        // Pipe connection thread
+        Process finalP1 = p1;
+        Thread pipeThread = new Thread(() -> {
+            try (java.io.InputStream in = isLeftBuiltin ? pipedIn : finalP1.getInputStream();
+                 java.io.OutputStream out = p2.getOutputStream()) {
+                
+                byte[] buffer = new byte[4096];
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, read);
+                    out.flush();
+                }
+            } catch (Exception e) {}
+        });
+        pipeThread.start();
+
+        // Stream results to console
+        p2.getInputStream().transferTo(System.out);
+        p2.getErrorStream().transferTo(System.err);
+        p2.waitFor();
+
+        if (finalP1 != null && finalP1.isAlive()) finalP1.destroyForcibly();
+        pipeThread.join();
     }
 
-    // normal external command pipeline
-    ProcessBuilder pb1 = new ProcessBuilder(left);
-    pb1.directory(currentDirectory);
-
-    ProcessBuilder pb2 = new ProcessBuilder(right);
-    pb2.directory(currentDirectory);
-
-    Process p1 = pb1.start();
-    Process p2 = pb2.start();
-
-    Thread pipeThread = new Thread(() -> {
-        try {
-            p1.getInputStream().transferTo(p2.getOutputStream());
-            p2.getOutputStream().close();
-        } catch (Exception e) {
-        }
-    });
-
-    pipeThread.start();
-
-    p2.getInputStream().transferTo(System.out);
-    p2.getErrorStream().transferTo(System.err);
-
-    p2.waitFor();
-
-    if (p1.isAlive()) {
-        p1.destroyForcibly();
-    }
-
-    pipeThread.join();
-
+    if (leftThread != null) leftThread.join();
     continue;
 }
+    
+
+        
+
+    
+                
+
+    
+
+    
             else if (command.equals("exit")) {
                 break; 
             }
