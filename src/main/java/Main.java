@@ -26,6 +26,15 @@ public class Main {
                 }
             }
         }
+        else if (ch == '|' && !inSingleQuote && !inDoubleQuote) {
+
+            if (current.length() > 0) {
+                parts.add(current.toString());
+                current.setLength(0);
+            }
+
+            parts.add("|");
+        }
         else if (ch == '\\' && !inSingleQuote && !inDoubleQuote) {
             if (i + 1 < line.length()) {
                 current.append(line.charAt(i + 1));
@@ -82,8 +91,55 @@ public class Main {
             ArrayList<String> parts = parse(line);
             String command = parts.get(0);
 
+            int pipeIndex = -1;
 
-            if (command.equals("exit")) {
+            for (int i = 0; i < parts.size(); i++) {
+                if (parts.get(i).equals("|")) {
+                    pipeIndex = i;
+                    break;
+                }
+            }
+            if (pipeIndex != -1) {
+
+                ArrayList<String> left = new ArrayList<>();
+                ArrayList<String> right = new ArrayList<>();
+
+                for (int i = 0; i < pipeIndex; i++) {
+                    left.add(parts.get(i));
+                }
+
+                for (int i = pipeIndex + 1; i < parts.size(); i++) {
+                    right.add(parts.get(i));
+                }
+
+                ProcessBuilder pb1 = new ProcessBuilder(left);
+                pb1.directory(currentDirectory);
+
+                ProcessBuilder pb2 = new ProcessBuilder(right);
+                pb2.directory(currentDirectory);
+
+                Process p1 = pb1.start();
+                Process p2 = pb2.start();
+
+                Thread pipeThread = new Thread(() -> {
+                    try {
+                        p1.getInputStream().transferTo(p2.getOutputStream());
+                        p2.getOutputStream().close();
+                    } catch (Exception e) {
+                    }
+                });
+
+                pipeThread.start();
+
+                p2.getInputStream().transferTo(System.out);
+                p2.getErrorStream().transferTo(System.err);
+
+                p1.waitFor();
+                p2.waitFor();
+
+                continue;
+            }
+            else if (command.equals("exit")) {
                 break; 
             }
             else if (command.equals("echo")) {
