@@ -176,20 +176,30 @@ public class Main {
             else {
                 boolean found = false;
 
-                int redirectIndex = -1;
+                int stdoutRedirect = -1;
+                int stderrRedirect = -1;
 
                 for (int i = 0; i < parts.size(); i++) {
                     if (parts.get(i).equals(">") || parts.get(i).equals("1>")) {
-                        redirectIndex = i;
-                        break;
+                        stdoutRedirect = i;
+                    }
+                    else if (parts.get(i).equals("2>")) {
+                        stderrRedirect = i;
                     }
                 }
 
                 ArrayList<String> commandParts = new ArrayList<>();
 
-                int end = (redirectIndex == -1) ? parts.size() : redirectIndex;
+                for (int i = 0; i < parts.size(); i++) {
 
-                for (int i = 0; i < end; i++) {
+                    if (parts.get(i).equals(">") ||
+                        parts.get(i).equals("1>") ||
+                        parts.get(i).equals("2>")) {
+
+                        i++; // skip filename after redirect operator
+                        continue;
+                    }
+
                     commandParts.add(parts.get(i));
                 }
 
@@ -202,18 +212,26 @@ public class Main {
                         ProcessBuilder pb = new ProcessBuilder(commandParts);
                         pb.directory(currentDirectory);
 
-                        if (redirectIndex != -1) {
-                            String fileName = parts.get(redirectIndex + 1);
+                        if (stdoutRedirect != -1) {
+                            String fileName = parts.get(stdoutRedirect + 1);
                             pb.redirectOutput(new File(fileName));
                         }
 
+                        if (stderrRedirect != -1) {
+                            String fileName = parts.get(stderrRedirect + 1);
+                            pb.redirectError(new File(fileName));
+                        }
+
                         Process process = pb.start();
-                        // stdout
-                        if (redirectIndex == -1) {
+
+                        if (stdoutRedirect == -1) {
                             process.getInputStream().transferTo(System.out);
                         }
-                        // stderr (always stays on terminal)
-                        process.getErrorStream().transferTo(System.err);
+
+                        if (stderrRedirect == -1) {
+                            process.getErrorStream().transferTo(System.err);
+                        }
+
                         process.waitFor();
                         break;
                     }
